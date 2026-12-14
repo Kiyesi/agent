@@ -192,7 +192,11 @@ func main() {
 					f("privileged", map[string]string{"name": "image-resizer"}),
 					f("docker-socket", map[string]string{"name": "watchtower"}),
 				),
-				"vulnerabilities":      checks.Fail(f("image", map[string]string{"count": "4", "image": "node:16-alpine"})),
+				// A published image: pulled again, not rebuilt here.
+				"vulnerabilities": checks.Fail(checks.Finding{Key: "image", Variant: "published", Vars: map[string]string{
+					"count": "4", "image": "node:16-alpine", "name": "node:16-alpine",
+					"flaws": "brotli-libs 1.2.0-r0 to 1.2.1-r0 (CVE-2026-111497), libcrypto3 3.1.4-r5 to 3.1.4-r6 (CVE-2026-110321), libssl3 3.1.4-r5 to 3.1.4-r6 (CVE-2026-110321), and 1 more",
+				}}),
 				"server-location":      located("worker-prod", "Helsinki, Finland", "FI", "Hetzner"),
 				"database-connections": noHome(map[string]string{"count": "1"}),
 				"backup-destinations":  checks.PassNone(),

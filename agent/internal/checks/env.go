@@ -123,6 +123,29 @@ func (e *Env) remembered(id string) (Result, bool) {
 	return r, true
 }
 
+// rememberedWhile is a remembered result, only if what it depends on (its
+// stamp) is unchanged since it was kept.
+func (e *Env) rememberedWhile(id, stamp string) (Result, bool) {
+	r, ok := e.remembered(id)
+	if !ok {
+		return Result{}, false
+	}
+	state, err := e.Sys.State.Load()
+	if err != nil || state["result-stamp/"+id] != stamp {
+		return Result{}, false
+	}
+	return r, true
+}
+
+// rememberWhile keeps a check's result with the stamp it depends on.
+func (e *Env) rememberWhile(id, stamp string, r Result) {
+	if e.ReuseSlowFor <= 0 || e.Sys.State == nil || r.Status == StatusSkip {
+		return
+	}
+	e.remember(id, r)
+	_ = e.EditState(func(state map[string]string) { state["result-stamp/"+id] = stamp })
+}
+
 // remember keeps a check's result in the state file for later scans.
 func (e *Env) remember(id string, r Result) {
 	if e.ReuseSlowFor <= 0 || e.Sys.State == nil || r.Status == StatusSkip {

@@ -554,6 +554,11 @@ checks:
         sentence: "{count|critical vulnerability|critical vulnerabilities} with a fix available in this server's packages"
         why: "These flaws are public and already fixed: {flaws}. Installing the updates closes them; a new kernel needs a restart afterwards."
         fix: "sudo apt-get update && sudo apt-get upgrade --with-new-pkgs && sudo apt-get autoremove --purge"
+      restart:
+        severity: warning
+        sentence: "{count|critical vulnerability|critical vulnerabilities} in the running kernel, fixed in one already installed: restart the server"
+        why: "The updates are installed: kernel {newer} is on the server, but it still runs {running}, which has these flaws: {flaws}. A kernel only takes over after a restart; running the updates again changes nothing. After the restart, sudo apt-get autoremove --purge removes the old kernel."
+        fix: "sudo reboot"
       image:
         severity: warning
         sentence: "{count|critical vulnerability|critical vulnerabilities} with a fix available in image {image}"
@@ -561,6 +566,13 @@ checks:
         fix: "Rebuild {image} with its packages upgraded (apk upgrade or apt-get upgrade in its Dockerfile, or a newer base image), and restart its containers"
         fix-variants:
           published: "Pull the newest {name} and restart its containers. If its publisher has not built one with the fix yet, build a small image FROM it that runs apk upgrade (Alpine) or apt-get upgrade -y (Debian), and use that until they do"
+      library:
+        severity: warning
+        sentence: "{count|critical vulnerability|critical vulnerabilities} with a fix available in the app's libraries in image {image}"
+        why: "These flaws are in libraries the app in this image uses, not in its system packages, so apk upgrade or apt-get upgrade does not fix them: {flaws}."
+        fix: "Upgrade {upgrade} in the app's dependencies ({where}), rebuild {image} and restart its containers"
+        fix-variants:
+          published: "Pull the newest {name} and restart its containers. The library is its publisher's to upgrade: if no newer image has {upgrade} yet, tell them"
 
   - id: leftovers
     area: security

@@ -543,3 +543,61 @@ func (s *syncBuffer) Write(p []byte) (int, error) {
 	return s.b.Write(p)
 }
 func (s *syncBuffer) String() string { s.mu.Lock(); defer s.mu.Unlock(); return s.b.String() }
+
+// An update installed, a restart or a rebuilt image changes what the scan
+// depends on: once the change has settled, the next scan comes at once
+// instead of at its usual time, and only once.
+func TestAgentLoopScansSoonAfterTheServerChanges(t *testing.T) {
+	srv := httptest.NewServer(&countingAPI{kinds: map[string]int{}})
+	defer srv.Close()
+	var mu sync.Mutex
+	stamp, scans := "before", 0
+	a := agentLoop{
+		client: send.NewClient(srv.URL, goodToken),
+		outbox: send.Outbox{Dir: t.TempDir(), MaxBytes: 1 << 20},
+		scan: func(context.Context) (scan.Report, error) {
+			mu.Lock()
+			scans++
+			mu.Unlock()
+			return scan.Report{Schema: scan.Schema, StartedAt: time.Now()}, nil
+		},
+		stamp: func(context.Context) string {
+			mu.Lock()
+			defer mu.Unlock()
+			return stamp
+		},
+		scanEvery:        time.Hour,
+		beatEvery:        20 * time.Millisecond,
+		changedScanAfter: 50 * time.Millisecond,
+		now:              time.Now,
+		log:              io.Discard,
+	}
+	count := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return scans
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { a.run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+
+	time.Sleep(300 * time.Millisecond)
+	if n := count(); n != 1 {
+		t.Fatalf("nothing changed: %d scans, want the first only", n)
+	}
+	mu.Lock()
+	stamp = "after an update"
+	mu.Unlock()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && count() < 2 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := count(); n != 2 {
+		t.Fatalf("the server changed: %d scans, want a second one", n)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if n := count(); n != 2 {
+		t.Errorf("nothing changed since: %d scans, want still 2", n)
+	}
+}

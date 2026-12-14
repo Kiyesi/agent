@@ -1,5 +1,5 @@
 # When each release stops getting security fixes, for the end-of-life check.
-# From https://endoflife.date on 2026-11-04 by scripts/eol-pack.py, with the
+# From https://endoflife.date on 2026-12-14 by scripts/eol-pack.py, with the
 # vendors' own days where they differ (marked "vendor"; sources in the script).
 # "fixes" is the last day of free security fixes (Debian: of long-term support;
 # Red Hat: of Maintenance Support); "regular" is Debian's last day of the
@@ -7,10 +7,10 @@
 # when it is switched on. A release not listed is reported as not known, never
 # as fine.
 
-fetched: 2026-11-04
+fetched: 2026-12-14
 systems:
   ubuntu:
-    "26.10": { fixes: 2027-07-01 }
+    "26.10": { fixes: 2027-07-15 }
     "26.04": { fixes: 2031-05-31, extended: 2036-05-31 }  # vendor
     "25.10": { fixes: 2026-07-09 }  # vendor
     "25.04": { fixes: 2026-01-15 }  # vendor
@@ -75,6 +75,7 @@ systems:
     "1.2": { fixes: 1997-10-23, regular: 1997-10-23 }
     "1.1": { fixes: 1996-12-12, regular: 1996-12-12 }
   alpine:
+    "3.25": { fixes: 2028-11-01 }
     "3.24": { fixes: 2028-06-01 }
     "3.23": { fixes: 2027-11-01 }
     "3.22": { fixes: 2027-05-01 }
@@ -159,7 +160,7 @@ systems:
   fedora:
     "45": { fixes: 2027-12-08 }
     "44": { fixes: 2027-06-02 }
-    "43": { fixes: 2026-12-01 }
+    "43": { fixes: 2026-12-02 }
     "42": { fixes: 2026-05-27 }
     "41": { fixes: 2025-12-15 }
     "40": { fixes: 2025-05-13 }

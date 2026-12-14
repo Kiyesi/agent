@@ -184,6 +184,13 @@ func newAgent(io IO) *cobra.Command {
 					return r, err
 				},
 				scanEvery: map[bool]time.Duration{true: 0, false: scanEvery}[noScan], beatEvery: minute,
+				stamp: func(ctx context.Context) string {
+					var cs []system.Container
+					if docker != nil {
+						cs, _ = docker.Containers(ctx)
+					}
+					return checks.ScanStamp(col.Sys.FS, cs)
+				},
 				now: time.Now, log: io.Err,
 			}
 			fmt.Fprintf(io.Err, "kiyesi agent sending to %s\n", conf.API)
@@ -329,8 +336,16 @@ type agentLoop struct {
 	collect   func(context.Context) (*collect.Metrics, []collect.Event, *collect.Logs, []send.Item)
 	scanEvery time.Duration
 	beatEvery time.Duration
-	now       func() time.Time
-	log       io.Writer
+	// stamp sums up what the vulnerability scan depends on (package lists,
+	// running kernel, images); read each minute, a change that has settled
+	// brings the next scan forward, so a fixed finding clears in minutes,
+	// not at the next scan. nil: only on schedule.
+	stamp func(context.Context) string
+	// changedScanAfter is the least time between two scans brought forward
+	// (default 2 minutes): an apt-get run changes the list many times.
+	changedScanAfter time.Duration
+	now              func() time.Time
+	log              io.Writer
 }
 
 func (a agentLoop) run(ctx context.Context) {
@@ -347,6 +362,14 @@ func (a agentLoop) run(ctx context.Context) {
 		}
 	}
 	var lastScan, lastBeat time.Time
+	// The stamp at the last scan, the one seen a minute ago, and whether a
+	// settled change brings the next scan forward.
+	var scannedStamp, seenStamp string
+	changed := false
+	changedAfter := a.changedScanAfter
+	if changedAfter <= 0 {
+		changedAfter = 2 * time.Minute
+	}
 	nextSend := a.now()
 	failures := 0
 	// paced is a backlog going out at sendPerMinute: the rest waits a minute.
@@ -369,8 +392,13 @@ func (a agentLoop) run(ctx context.Context) {
 		// A scanEvery of 0 never scans: an agent that only sends figures and
 		// logs, or a server the free plan does not watch. The first scan
 		// runs at once, so a new server's grade comes within a minute.
-		if scanEvery > 0 && (lastScan.IsZero() || now.Sub(lastScan) >= scanEvery) {
+		if scanEvery > 0 && (lastScan.IsZero() || now.Sub(lastScan) >= scanEvery || changed) {
 			lastScan = now
+			changed = false
+			if a.stamp != nil {
+				scannedStamp = a.stamp(ctx)
+				seenStamp = scannedStamp
+			}
 			if r, err := a.scan(ctx); err != nil {
 				fmt.Fprintf(a.log, "scan failed: %v\n", err)
 			} else if err := a.outbox.Put(send.Scan(r, now), now); err != nil {
@@ -383,6 +411,16 @@ func (a agentLoop) run(ctx context.Context) {
 		}
 		if lastBeat.IsZero() || now.Sub(lastBeat) >= beatEvery {
 			lastBeat = now
+			// Something the scan depends on changed (an update installed, a
+			// restart, a rebuilt image) and stayed so for a minute: scan now.
+			// Not when the service asked for a slower pace (the free plan).
+			if a.stamp != nil && scanEvery > 0 && scanEvery == a.scanEvery && !lastScan.IsZero() {
+				s := a.stamp(ctx)
+				if s != scannedStamp && s == seenStamp && now.Sub(lastScan) >= changedAfter {
+					changed = true
+				}
+				seenStamp = s
+			}
 			batch := send.Heartbeat(now)
 			if a.collect != nil {
 				m, events, logs, extra := a.collect(ctx)
