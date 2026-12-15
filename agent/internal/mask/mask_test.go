@@ -90,3 +90,39 @@ func TestValueWalksEverything(t *testing.T) {
 		t.Errorf("value in a list in a map survived: %v", r.Any)
 	}
 }
+
+// A program that hides its own secret prints a placeholder in its place, as
+// VictoriaMetrics prints -deleteAuthKey="secret" when it starts. That is no
+// secret: masking it made Kiyesi report a leak that was not there.
+func TestStringLeavesAPlaceholderAsItIs(t *testing.T) {
+	for _, s := range []string{
+		`2026-12-14T20:20:10.899Z	info	VictoriaMetrics/lib/logger/flag.go:20	  -deleteAuthKey="secret"`,
+		`password: ********`,
+		`api_key=<redacted>`,
+		`"token": "[REDACTED]"`,
+		`DB_PASSWORD=xxxx`,
+		`session=(redacted)`,
+		`secret: hidden`,
+	} {
+		if got := String(s); got != s {
+			t.Errorf("changed a placeholder:\n in: %q\nout: %q", s, got)
+		}
+	}
+}
+
+// Only a whole placeholder is left: a real value is masked as before, even
+// one that starts like a placeholder or sits on the same line as one.
+func TestStringStillMasksARealValueNearAPlaceholder(t *testing.T) {
+	for _, c := range []struct{ in, secret string }{
+		{`-deleteAuthKey="secretK9f2"`, "secretK9f2"},
+		{`password=********1`, "********1"},
+		{`api_key=redacted-but-not-really-7Hq`, "redacted-but-not-really-7Hq"},
+		{`token=*** password=Hunter2Z9`, "Hunter2Z9"},
+		{`DB_PASSWORD=xxxxy`, "xxxxy"},
+	} {
+		got := String(c.in)
+		if strings.Contains(got, c.secret) || !strings.Contains(got, Masked) {
+			t.Errorf("real value not masked:\n in: %q\nout: %q", c.in, got)
+		}
+	}
+}
